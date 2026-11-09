@@ -27,41 +27,41 @@ TTFT p50 pools every request from all three repetitions using linear-interpolate
 | 16K | 8 | Fresh-process Telys external hit | 2.706828 | 5.396244 | 94.979480 | **4.3836x** |
 | 16K | 8 | Native-hot, same process | 0.252128 | 2.418234 | 211.732989 | **9.7820x** |
 
-The 8K/c1 external result is approximately neutral: its wall ratios were 1.0552x, 0.9992x, and 1.0210x, with a 1.0247x ratio of mean walls. Three repetitions do not support a statistical-significance claim. The measured external wins are 8K/c4, 8K/c8, and 16K/c8.
+The 8K/c1 external result is approximately neutral: its wall ratios were 1.0552x, 0.9992x, and 1.0210x, with a 1.0247x ratio of mean walls. Three repetitions do not support a statistical-significance claim. External caching reduced mean wall in the measured 8K/c4, 8K/c8, and 16K/c8 cells.
 
-Recompute and fresh-process external arms disable native prefix caching. External uses a separate, drained writer and a fresh reader process with initially empty process-local caches and a warm persistent store. **Native-hot is a separate same-process arm**: it reuses GPU-resident native prefix KV after an excluded prefix-only writer. Native-hot has lower mean wall and pooled TTFT p50 and higher output throughput than both other arms in every measured cell. Its ratios never enter external persistent-cache speedups. Older sequential/no-cache numbers are not native-hot wins.
+Recompute and fresh-process external arms disable native prefix caching. The external arm uses a separate, drained writer and a fresh reader process with initially empty process-local caches and a warm persistent store. **Native-hot is a separate same-process arm** that reuses GPU-resident native prefix KV after an excluded prefix-only writer. It has lower mean wall and pooled TTFT p50 and higher output throughput than both other arms in every measured cell. External persistent-cache speedups exclude native-hot ratios. The older sequential/no-cache results use recompute as their baseline.
 
 ### Correctness and current validation
 
-The performance matrix ran with `VLLM_BATCH_INVARIANT` unset and is not a bitwise-equivalence proof. In a separate 8K/c1 investigation at `c42b049`, `VLLM_BATCH_INVARIANT=1` greedy runs produced zero mismatches in every compared K/V layer/block across writer GPU KV, persistent KV, and restored GPU KV. Fresh external-hit and native-hot outputs both matched recompute for all 64 token IDs. Restored GPU KV also remained bit-identical to persistent KV in the non-invariant investigation. **Non-invariant mode is not bitwise guaranteed** because floating-point execution and reduction order can differ.
+The performance matrix ran with `VLLM_BATCH_INVARIANT` unset and does not validate bitwise equivalence. A separate 8K/c1 investigation at `c42b049` validated scoped bitwise equality with `VLLM_BATCH_INVARIANT=1` and greedy decoding: zero mismatches occurred in every compared K/V layer/block across writer GPU KV, persistent KV, and restored GPU KV. Fresh external-hit and native-hot outputs both matched recompute for all 64 token IDs. Restored GPU KV also remained bit-identical to persistent KV in the non-invariant investigation. **Without batch invariance, bitwise output equality is not guaranteed** because floating-point execution and reduction order can differ.
 
-At `ecbb88e`, the CI-equivalent local suite passed **370 tests with 2 skips**, and Ruff passed. Real Telys `0.1.14` / vLLM `0.32.0` A40 validation completed 42 passing stages plus four expected nonzero diagnostic stages, including persistence, reopen, old-schema, overlap, and cross-process race coverage. Two opt-in real output-correctness tests passed with batch invariance set only in the verifier child. No connector real-runtime blocker remained. PR #4 remains under review; these results do not claim that it merged or that a stable artifact was published.
+At `ecbb88e`, the CI-equivalent local suite passed **370 tests with 2 skips**, and Ruff passed. Real Telys `0.1.14` / vLLM `0.32.0` A40 validation completed 42 passing stages plus four expected nonzero diagnostic stages, including persistence, reopen, old-schema, overlap, and cross-process race coverage. Two opt-in real output-correctness tests passed with batch invariance set only in the verifier child. No connector real-runtime blocker remained. Telys `0.1.15` adds durable BlobStore deletion tombstones, fixing the raw SDK delete/reopen defect; use Telys `0.1.15` or newer. The connector also rejects orphaned blob-only records on affected older stores instead of injecting deleted KV data. [PR #4](https://github.com/thyn-ai/telys-vllm/pull/4) merged after these checks. The validation covers connector source and runtime behavior; stable artifact publication is outside its scope.
 
 Scope remains one A40, one model/runtime/source tuple, fixed short suffixes, and 64-token greedy decoding. Fresh process does not mean cold storage because OS, network-volume, and storage caches were not flushed. Initialization and writer costs are excluded, so these are warm-engine steady-state measurements rather than cold-start latency. TTFT includes queueing/scheduling within each offline batch; concurrency-1 pooled percentiles contain only three requests.
 
-The [concurrent benchmark methodology, reproduction, and full provenance](https://github.com/thyn-ai/telys-vllm/blob/5b346779924604be89742a9aa5749e2c6f95e49c/bench/CONCURRENT.md) and [updated README](https://github.com/thyn-ai/telys-vllm/blob/5b346779924604be89742a9aa5749e2c6f95e49c/README.md) exist at immutable documentation commit `5b346779924604be89742a9aa5749e2c6f95e49c` in [documentation PR #5](https://github.com/thyn-ai/telys-vllm/pull/5). These commit links are used because the PR has not merged; they are not premature `main` links.
+The [concurrent benchmark methodology, reproduction, and full provenance](https://github.com/thyn-ai/telys-vllm/blob/5b346779924604be89742a9aa5749e2c6f95e49c/bench/CONCURRENT.md) and [updated README](https://github.com/thyn-ai/telys-vllm/blob/5b346779924604be89742a9aa5749e2c6f95e49c/README.md) are preserved at immutable documentation commit `5b346779924604be89742a9aa5749e2c6f95e49c` from merged [documentation PR #5](https://github.com/thyn-ai/telys-vllm/pull/5). These links pin the exact documentation revision used for this page.
 
 ## What the measurements show
 
 ### Hot native GPU cache
 
-The concurrent matrix directly confirms that vLLM's native-hot GPU prefix cache is faster in every measured cell. When the prefix fits in the native KV budget and the engine stays alive, native caching is the appropriate baseline. An external-cache result must not be described as a native-hot win unless that exact comparison was run.
+The concurrent matrix shows that vLLM's native-hot GPU prefix cache has lower mean wall and pooled TTFT p50 and higher output throughput in every measured cell. When the prefix fits in the native KV budget and the engine stays alive, native caching is the appropriate baseline. Comparing external-cache performance with native-hot requires a direct measurement of that arm.
 
 ### Recompute with native caching disabled
 
-The older **v5–v7** tables disabled native prefix caching so Telys was the only prefix cache. Their warm Telys improvements are against **no-native-cache recomputation**, not against a hot native GPU cache.
+The older **v5–v7** tables disabled native prefix caching so Telys was the only prefix cache. Their warm Telys improvements use **no-native-cache recomputation** as the baseline rather than a hot native GPU cache.
 
 - **v5** measured the 4K-prefix workload with the fast path and BlobStore.
 - **v6** measured 8K and 16K prefixes against recompute with native caching disabled.
 - **v7** used separate engine processes; it is persistence evidence as well as a recompute comparison.
 
-The cold population and warm measured phases do not always have the same request counts. Do not compare their total times as if the workloads were identical.
+The cold population and warm measured phases do not always have the same request counts, so their total times are not directly comparable.
 
 ### Native reset, fresh process, or replica
 
-This is where persistence wins. A reset or fresh vLLM process has an empty native cache, while the external store can still hold the prefix.
+A reset or fresh vLLM process has an empty native cache, while the external store can still hold the prefix.
 
-In v7, engine A populated Telys and exited; fresh engine B then hit the persisted prefix with an empty native cache. The Runpod serverless lifecycle evidence also covers a cold worker, a fresh worker, and a fresh engine after scale-to-zero, with matching outputs and repeated prefix hits. These results validate reuse across process and worker lifecycles, not superiority to a native cache that remained hot.
+In v7, engine A populated Telys and exited; fresh engine B then hit the persisted prefix with an empty native cache. The Runpod serverless lifecycle evidence also covers a cold worker, a fresh worker, and a fresh engine after scale-to-zero, with matching outputs and repeated prefix hits. These results validate reuse across process and worker lifecycles; the comparison baseline is an empty native cache, not one that remained hot.
 
 ## Runpod A40 profiles
 
@@ -69,14 +69,14 @@ The final independent 16K and 4K profiles used `Qwen/Qwen2.5-7B-Instruct`, vLLM 
 
 | Prefix | No-cache warm | Stock filesystem warm | Telys warm, native + external | Interpretation |
 |---|---:|---:|---:|---|
-| 16,384 tokens | 72.390 s / 35.659 s | 26.378 s / 17.936 s | 42.247 s / 28.955 s | Telys beat no-cache; stock filesystem KV was faster. |
-| 4,096 tokens | 20.541 s / 10.333 s | 13.028 s / 7.612 s | 21.779 s / 14.401 s | Telys did not beat no-cache; stock filesystem KV was faster. |
+| 16,384 tokens | 72.390 s / 35.659 s | 26.378 s / 17.936 s | 42.247 s / 28.955 s | Telys was faster than no-cache; stock filesystem KV was faster than Telys. |
+| 4,096 tokens | 20.541 s / 10.333 s | 13.028 s / 7.612 s | 21.779 s / 14.401 s | Telys was slower than no-cache and stock filesystem KV. |
 
-The Telys rows include native + external caching; they are not external-only native-hot comparisons. Run-to-run changes in the controls also mean these single-profile measurements are not universal rankings.
+The Telys rows combine native and external caching, so they do not isolate external-cache performance against native-hot. These single-profile measurements describe the reported runs; run-to-run changes in the controls prevent a universal ranking.
 
 Both profiles passed ordinary correctness and output-equality checks. Independent persistence checks verified **25,414/25,414** cold and warm blocks at 16K and **2,949/2,949** total-store blocks at 4K. The full profiles ran at source revision `6cbfe82`; later focused native checks passed at `1a100ac`, but no full profiles ran at that later revision.
 
-Asynchronous Telys loading was disabled. The lifecycle evidence's concurrent responses shared one worker, so it is not a multi-replica concurrency benchmark. Neither concurrent multi-writer performance nor end-to-end async-loading improvement follows from these results.
+Asynchronous Telys loading was disabled. The lifecycle evidence's concurrent responses shared one worker, so it is not a multi-replica concurrency benchmark. The results do not measure concurrent multi-writer performance or end-to-end async-loading improvement.
 
 ## Required dimensions for a fair comparison
 
@@ -96,7 +96,7 @@ Record and match every dimension that can change the workload or cache path. If 
 | External-cache state | Empty or pre-populated, storage backend and location, population phase, cache/page-cache state, and whether save/drain time is included. |
 | Metrics | TTFT mean/p50/p95, total time, throughput, output text/token equality, and hit blocks/tokens. |
 
-A fresh process does not by itself clear the host OS page cache. Filesystem-offload timings therefore should not be presented as pure physical-disk cold reads without additional controls.
+A fresh process does not by itself clear the host OS page cache. Filesystem-offload timings require additional controls before they can represent pure physical-disk cold reads.
 
 ## Evidence and reproduction
 
